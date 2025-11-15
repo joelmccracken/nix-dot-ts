@@ -311,6 +311,240 @@ describe("ts-to-nix compiler", () => {
     });
   });
 
+  describe("number literals", () => {
+    test("converts integer to nix", async () => {
+      await testFile(
+        "number-integer",
+        'export default 42;\n',
+        '42'
+      );
+    });
+
+    test("converts float to nix", async () => {
+      await testFile(
+        "number-float",
+        'export default 3.14;\n',
+        '3.14'
+      );
+    });
+
+    test("converts negative number to nix", async () => {
+      await testFile(
+        "number-negative",
+        'export default -123;\n',
+        '-123'
+      );
+    });
+  });
+
+  describe("function calls", () => {
+    test("converts single argument function call to nix", async () => {
+      await testFile(
+        "call-single-arg",
+        'export default func(arg);\n',
+        'func arg'
+      );
+    });
+
+    test("converts multi argument function call to nix", async () => {
+      await testFile(
+        "call-multi-arg",
+        'export default func(a, b, c);\n',
+        'func a b c'
+      );
+    });
+
+    test("converts nested function calls to nix", async () => {
+      await testFile(
+        "call-nested",
+        'export default outer(inner(x));\n',
+        'outer (inner x)'
+      );
+    });
+
+    test("converts function call with literal arguments to nix", async () => {
+      await testFile(
+        "call-with-literals",
+        'export default func("hello", 42, true);\n',
+        'func "hello" 42 true'
+      );
+    });
+  });
+
+  describe("arithmetic operators", () => {
+    test("converts addition to nix", async () => {
+      await testFile(
+        "operator-add",
+        'export default 1 + 2;\n',
+        '1 + 2'
+      );
+    });
+
+    test("converts subtraction to nix", async () => {
+      await testFile(
+        "operator-subtract",
+        'export default 5 - 3;\n',
+        '5 - 3'
+      );
+    });
+
+    test("converts multiplication to nix", async () => {
+      await testFile(
+        "operator-multiply",
+        'export default 4 * 3;\n',
+        '4 * 3'
+      );
+    });
+
+    test("converts division to nix", async () => {
+      await testFile(
+        "operator-divide",
+        'export default 10 / 2;\n',
+        '10 / 2'
+      );
+    });
+
+    test("converts chained arithmetic to nix", async () => {
+      await testFile(
+        "operator-chained",
+        'export default (1 + 2) * 3;\n',
+        '(1 + 2) * 3'
+      );
+    });
+  });
+
+  describe("comparison operators", () => {
+    test("converts equality to nix", async () => {
+      await testFile(
+        "operator-equality",
+        'export default x == y;\n',
+        'x == y'
+      );
+    });
+
+    test("converts strict equality to nix", async () => {
+      await testFile(
+        "operator-strict-equality",
+        'export default x === y;\n',
+        'x == y'
+      );
+    });
+
+    test("converts inequality to nix", async () => {
+      await testFile(
+        "operator-inequality",
+        'export default x != y;\n',
+        'x != y'
+      );
+    });
+
+    test("converts less than to nix", async () => {
+      await testFile(
+        "operator-less-than",
+        'export default x < y;\n',
+        'x < y'
+      );
+    });
+
+    test("converts greater than to nix", async () => {
+      await testFile(
+        "operator-greater-than",
+        'export default x > y;\n',
+        'x > y'
+      );
+    });
+
+    test("converts less than or equal to nix", async () => {
+      await testFile(
+        "operator-less-equal",
+        'export default x <= y;\n',
+        'x <= y'
+      );
+    });
+
+    test("converts greater than or equal to nix", async () => {
+      await testFile(
+        "operator-greater-equal",
+        'export default x >= y;\n',
+        'x >= y'
+      );
+    });
+  });
+
+  describe("logical operators", () => {
+    test("converts logical AND to nix", async () => {
+      await testFile(
+        "operator-and",
+        'export default a && b;\n',
+        'a && b'
+      );
+    });
+
+    test("converts logical OR to nix", async () => {
+      await testFile(
+        "operator-or",
+        'export default a || b;\n',
+        'a || b'
+      );
+    });
+
+    test("converts logical NOT to nix", async () => {
+      await testFile(
+        "operator-not",
+        'export default !a;\n',
+        '!a'
+      );
+    });
+
+    test("converts complex logical expression to nix", async () => {
+      await testFile(
+        "operator-logical-complex",
+        'export default !a && (b || c);\n',
+        '!a && (b || c)'
+      );
+    });
+  });
+
+  describe("conditional expressions", () => {
+    test("converts simple ternary to nix if-then-else", async () => {
+      await testFile(
+        "conditional-simple",
+        'export default condition ? "yes" : "no";\n',
+        'if condition then "yes" else "no"'
+      );
+    });
+
+    test("converts nested ternary to nix", async () => {
+      await testFile(
+        "conditional-nested",
+        'export default a ? b : c ? d : e;\n',
+        'if a then b else if c then d else e'
+      );
+    });
+
+    test("converts ternary with expressions to nix", async () => {
+      await testFile(
+        "conditional-with-expressions",
+        'export default x > 0 ? x : -x;\n',
+        'if x > 0 then x else -x'
+      );
+    });
+
+    test("converts ternary with object results to nix", async () => {
+      await testFile(
+        "conditional-with-objects",
+        'export default enabled ? { value: "on" } : { value: "off" };\n',
+        dedent`
+          if enabled then {
+            value = "on";
+          } else {
+            value = "off";
+          }
+        `
+      );
+    });
+  });
+
   describe("parameter destructuring", () => {
     test("converts object destructuring parameter to nix", async () => {
       await testFile(

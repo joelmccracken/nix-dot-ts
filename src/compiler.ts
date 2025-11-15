@@ -14,11 +14,16 @@ type NixParam =
 type NixExpr =
   | { type: "string"; value: string }
   | { type: "boolean"; value: boolean }
+  | { type: "number"; value: number }
   | { type: "list"; elements: NixExpr[] }
   | { type: "attrset"; attrs: Record<string, NixExpr> }
   | { type: "function"; params: NixParam[]; body: NixExpr }
   | { type: "identifier"; name: string }
-  | { type: "let"; bindings: Record<string, NixExpr>; body: NixExpr };
+  | { type: "let"; bindings: Record<string, NixExpr>; body: NixExpr }
+  | { type: "call"; func: NixExpr; args: NixExpr[] }
+  | { type: "binop"; operator: string; left: NixExpr; right: NixExpr }
+  | { type: "unop"; operator: string; operand: NixExpr }
+  | { type: "conditional"; condition: NixExpr; thenExpr: NixExpr; elseExpr: NixExpr };
 
 /**
  * Compiles a TypeScript file to Nix code
@@ -94,6 +99,11 @@ function parseTS(node: ts.Node): NixExpr {
   }
   if (node.kind === ts.SyntaxKind.FalseKeyword) {
     return { type: "boolean", value: false };
+  }
+
+  // Handle numeric literals
+  if (ts.isNumericLiteral(node)) {
+    return { type: "number", value: parseFloat(node.text) };
   }
 
   // Handle array literals
@@ -184,6 +194,69 @@ function parseTS(node: ts.Node): NixExpr {
     return parseTS(node.expression);
   }
 
+  // Handle function calls
+  if (ts.isCallExpression(node)) {
+    const func = parseTS(node.expression);
+    const args = node.arguments.map(arg => parseTS(arg));
+    return { type: "call", func, args };
+  }
+
+  // Handle binary expressions (operators)
+  if (ts.isBinaryExpression(node)) {
+    const left = parseTS(node.left);
+    const right = parseTS(node.right);
+
+    // Map TypeScript operators to Nix operators
+    const operatorMap: Record<number, string> = {
+      [ts.SyntaxKind.PlusToken]: "+",
+      [ts.SyntaxKind.MinusToken]: "-",
+      [ts.SyntaxKind.AsteriskToken]: "*",
+      [ts.SyntaxKind.SlashToken]: "/",
+      [ts.SyntaxKind.EqualsEqualsToken]: "==",
+      [ts.SyntaxKind.EqualsEqualsEqualsToken]: "==",
+      [ts.SyntaxKind.ExclamationEqualsToken]: "!=",
+      [ts.SyntaxKind.ExclamationEqualsEqualsToken]: "!=",
+      [ts.SyntaxKind.LessThanToken]: "<",
+      [ts.SyntaxKind.LessThanEqualsToken]: "<=",
+      [ts.SyntaxKind.GreaterThanToken]: ">",
+      [ts.SyntaxKind.GreaterThanEqualsToken]: ">=",
+      [ts.SyntaxKind.AmpersandAmpersandToken]: "&&",
+      [ts.SyntaxKind.BarBarToken]: "||",
+    };
+
+    const operator = operatorMap[node.operatorToken.kind];
+    if (!operator) {
+      throw new Error(`Unsupported binary operator: ${ts.SyntaxKind[node.operatorToken.kind]}`);
+    }
+
+    return { type: "binop", operator, left, right };
+  }
+
+  // Handle unary expressions
+  if (ts.isPrefixUnaryExpression(node)) {
+    const operand = parseTS(node.operand);
+
+    const operatorMap: Record<number, string> = {
+      [ts.SyntaxKind.ExclamationToken]: "!",
+      [ts.SyntaxKind.MinusToken]: "-",
+    };
+
+    const operator = operatorMap[node.operator];
+    if (!operator) {
+      throw new Error(`Unsupported unary operator: ${ts.SyntaxKind[node.operator]}`);
+    }
+
+    return { type: "unop", operator, operand };
+  }
+
+  // Handle conditional expressions (ternary)
+  if (ts.isConditionalExpression(node)) {
+    const condition = parseTS(node.condition);
+    const thenExpr = parseTS(node.whenTrue);
+    const elseExpr = parseTS(node.whenFalse);
+    return { type: "conditional", condition, thenExpr, elseExpr };
+  }
+
   throw new Error(`Unsupported node kind: ${ts.SyntaxKind[node.kind]}`);
 }
 
@@ -259,6 +332,69 @@ function generateNix(expr: NixExpr, indent: string = ""): string {
       const bodyStr = generateNix(expr.body, indent);
 
       return `let\n${bindingLines.join("\n")}\n${indent}in ${bodyStr}`;
+
+    case "number":
+      // Convert number to string, ensuring it looks like a number in Nix
+      return expr.value.toString();
+
+    case "call":
+      // Nix function application is left-associative: f a b means (f a) b
+      // For multiple arguments, we need to chain applications
+      let result = generateNix(expr.func, indent);
+
+      // Wrap function in parens if it's complex (not just an identifier)
+      if (expr.func.type !== "identifier" && expr.func.type !== "call") {
+        result = `(${result})`;
+      }
+
+      for (const arg of expr.args) {
+        const argStr = generateNix(arg, indent);
+        // Wrap argument in parens if it's complex
+        const needsParens =
+          arg.type !== "identifier" &&
+          arg.type !== "string" &&
+          arg.type !== "number" &&
+          arg.type !== "boolean" &&
+          arg.type !== "list" &&
+          arg.type !== "attrset";
+
+        result += ` ${needsParens ? `(${argStr})` : argStr}`;
+      }
+
+      return result;
+
+    case "binop":
+      // Generate binary operation
+      const leftStr = generateNix(expr.left, indent);
+      const rightStr = generateNix(expr.right, indent);
+
+      // Determine if we need parentheses for operands
+      const needsLeftParens = expr.left.type === "binop" || expr.left.type === "conditional";
+      const needsRightParens = expr.right.type === "binop" || expr.right.type === "conditional";
+
+      const leftExpr = needsLeftParens ? `(${leftStr})` : leftStr;
+      const rightExpr = needsRightParens ? `(${rightStr})` : rightStr;
+
+      return `${leftExpr} ${expr.operator} ${rightExpr}`;
+
+    case "unop":
+      // Generate unary operation
+      const operandStr = generateNix(expr.operand, indent);
+      const needsOperandParens =
+        expr.operand.type === "binop" ||
+        expr.operand.type === "unop" ||
+        expr.operand.type === "conditional";
+
+      const operandExpr = needsOperandParens ? `(${operandStr})` : operandStr;
+      return `${expr.operator}${operandExpr}`;
+
+    case "conditional":
+      // Generate if-then-else expression
+      const condStr = generateNix(expr.condition, indent);
+      const thenStr = generateNix(expr.thenExpr, indent);
+      const elseStr = generateNix(expr.elseExpr, indent);
+
+      return `if ${condStr} then ${thenStr} else ${elseStr}`;
 
     default:
       throw new Error(`Unsupported expression type: ${(expr as any).type}`);
