@@ -90,4 +90,38 @@ describe("ts-to-nix compiler", () => {
       );
     });
   });
+
+  describe("object literal conversion", () => {
+    test("converts a simple object to nix attrset", async () => {
+      await testFile(
+        "simple-object",
+        'export default { name: "foo", value: "bar" };\n',
+        '{ name = "foo"; value = "bar"; }'
+      );
+    });
+
+    test("converts nested objects to nix attrsets", async () => {
+      await testFile(
+        "nested-object",
+        'export default { outer: { inner: "value" } };\n',
+        '{ outer = { inner = "value"; }; }'
+      );
+    });
+
+    test("converts objects with arrays to nix", async () => {
+      await testFile(
+        "object-with-array",
+        'export default { items: ["a", "b", "c"] };\n',
+        '{ items = [ "a" "b" "c" ]; }'
+      );
+    });
+
+    test("converts arrays with objects to nix", async () => {
+      await testFile(
+        "array-with-objects",
+        'export default [{ name: "first" }, { name: "second" }];\n',
+        '[ { name = "first"; } { name = "second"; } ]'
+      );
+    });
+  });
 });
