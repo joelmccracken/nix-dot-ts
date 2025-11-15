@@ -23,7 +23,8 @@ type NixExpr =
   | { type: "call"; func: NixExpr; args: NixExpr[] }
   | { type: "binop"; operator: string; left: NixExpr; right: NixExpr }
   | { type: "unop"; operator: string; operand: NixExpr }
-  | { type: "conditional"; condition: NixExpr; thenExpr: NixExpr; elseExpr: NixExpr };
+  | { type: "conditional"; condition: NixExpr; thenExpr: NixExpr; elseExpr: NixExpr }
+  | { type: "template"; parts: (string | NixExpr)[] };
 
 /**
  * Compiles a TypeScript file to Nix code
@@ -91,6 +92,30 @@ function parseTS(node: ts.Node): NixExpr {
   // Handle string literals
   if (ts.isStringLiteral(node)) {
     return { type: "string", value: node.text };
+  }
+
+  // Handle template literals (string interpolation)
+  if (ts.isNoSubstitutionTemplateLiteral(node)) {
+    // Template literal with no expressions: `hello` is just a string
+    return { type: "string", value: node.text };
+  }
+
+  if (ts.isTemplateExpression(node)) {
+    // Template literal with expressions: `Hello ${name}!`
+    const parts: (string | NixExpr)[] = [];
+
+    // Add the head (text before first ${})
+    parts.push(node.head.text);
+
+    // Process each template span
+    for (const span of node.templateSpans) {
+      // Add the expression
+      parts.push(parseTS(span.expression));
+      // Add the literal text after the expression
+      parts.push(span.literal.text);
+    }
+
+    return { type: "template", parts };
   }
 
   // Handle boolean literals
@@ -395,6 +420,29 @@ function generateNix(expr: NixExpr, indent: string = ""): string {
       const elseStr = generateNix(expr.elseExpr, indent);
 
       return `if ${condStr} then ${thenStr} else ${elseStr}`;
+
+    case "template":
+      // Generate string interpolation
+      let templateResult = '"';
+
+      for (const part of expr.parts) {
+        if (typeof part === "string") {
+          // Escape special characters in string literals
+          const escaped = part
+            .replace(/\\/g, "\\\\")   // Escape backslashes
+            .replace(/"/g, '\\"')      // Escape quotes
+            .replace(/\$/g, "\\$");    // Escape dollar signs
+
+          templateResult += escaped;
+        } else {
+          // Add interpolated expression
+          const partStr = generateNix(part, indent);
+          templateResult += `\${${partStr}}`;
+        }
+      }
+
+      templateResult += '"';
+      return templateResult;
 
     default:
       throw new Error(`Unsupported expression type: ${(expr as any).type}`);
