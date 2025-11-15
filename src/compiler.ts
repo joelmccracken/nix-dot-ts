@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { readFile, writeFile } from "fs/promises";
 
 /**
  * Compiles a TypeScript file to Nix code
@@ -51,7 +52,7 @@ function convertNode(node: ts.Node): string {
  * Compiles a TypeScript file to a Nix file
  */
 export async function compileFileToNix(inputPath: string, outputPath: string): Promise<void> {
-  const sourceCode = await Bun.file(inputPath).text();
+  const sourceCode = await readFile(inputPath, "utf-8");
   const nixCode = compileToNix(sourceCode, inputPath);
-  await Bun.write(outputPath, nixCode + "\n");
+  await writeFile(outputPath, nixCode + "\n", "utf-8");
 }
