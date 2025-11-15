@@ -3,6 +3,73 @@ import { compileToNix } from "../src/compiler";
 import { existsSync } from "fs";
 import { readFile, writeFile } from "fs/promises";
 
+
+var fullFlakeExample: string = `// TypeScript file with export default
+export default {
+    description: "A very basic flake",
+
+    inputs: {
+        haskellNix: {
+            url:  "github:input-output-hk/haskell.nix"
+        },
+        nixpkgs: {
+            follows: "haskellNix/nixpkgs-unstable"
+        } ,
+        flakeUtils: {
+            url:  "github:numtide/flake-utils"
+        }
+    },
+
+    outputs: ({haskellNix, nixpkgs, flakeUtils}) =>
+        ({ someValue: "yess please!"}),
+
+
+    nixConfig : {
+        "extra-substituters": [
+            "https://cache.iog.io",
+            "https://cache.zw3rk.com"
+        ],
+        "extra-trusted-public-keys" : [
+            "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=",
+            "loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk="
+        ],
+        "allow-import-from-derivation": true
+    }
+}
+`;
+
+const fullFlakeExpected: string = `{
+  description = "A very basic flake";
+  inputs = {
+    haskellNix = {
+      url = "github:input-output-hk/haskell.nix";
+    };
+    nixpkgs = {
+      follows = "haskellNix/nixpkgs-unstable";
+    };
+    flakeUtils = {
+      url = "github:numtide/flake-utils";
+    };
+  };
+  outputs = { haskellNix, nixpkgs, flakeUtils }: {
+    someValue = "yess please!";
+  };
+  nixConfig = {
+    extra-substituters = [
+      "https://cache.iog.io"
+      "https://cache.zw3rk.com"
+    ];
+    extra-trusted-public-keys = [
+      "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="
+      "loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk="
+    ];
+    allow-import-from-derivation = true;
+  };
+}`;
+
+
+
+
 /**
  * Sluggifies a string to make it safe for use as a filename
  */
@@ -78,7 +145,11 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "simple-array",
         'export default ["hello", "world", "foo"];\n',
-        '[ "hello" "world" "foo" ]'
+        `[
+  "hello"
+  "world"
+  "foo"
+]`
       );
     });
 
@@ -86,7 +157,16 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "nested-array",
         'export default [["a", "b"], ["c", "d"]];\n',
-        '[ [ "a" "b" ] [ "c" "d" ] ]'
+        `[
+  [
+    "a"
+    "b"
+  ]
+  [
+    "c"
+    "d"
+  ]
+]`
       );
     });
   });
@@ -96,7 +176,10 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "simple-object",
         'export default { name: "foo", value: "bar" };\n',
-        '{ name = "foo"; value = "bar"; }'
+        `{
+  name = "foo";
+  value = "bar";
+}`
       );
     });
 
@@ -104,7 +187,11 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "nested-object",
         'export default { outer: { inner: "value" } };\n',
-        '{ outer = { inner = "value"; }; }'
+        `{
+  outer = {
+    inner = "value";
+  };
+}`
       );
     });
 
@@ -112,7 +199,13 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "object-with-array",
         'export default { items: ["a", "b", "c"] };\n',
-        '{ items = [ "a" "b" "c" ]; }'
+        `{
+  items = [
+    "a"
+    "b"
+    "c"
+  ];
+}`
       );
     });
 
@@ -120,7 +213,14 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "array-with-objects",
         'export default [{ name: "first" }, { name: "second" }];\n',
-        '[ { name = "first"; } { name = "second"; } ]'
+        `[
+  {
+    name = "first";
+  }
+  {
+    name = "second";
+  }
+]`
       );
     });
   });
@@ -154,7 +254,9 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "arrow-function-object-body",
         'export default (x) => ({ value: x });\n',
-        'x: { value = x; }'
+        `x: {
+  value = x;
+}`
       );
     });
 
@@ -212,7 +314,9 @@ describe("ts-to-nix compiler", () => {
       await testFile(
         "destructure-object-body",
         'export default ({ x, y }) => ({ sum: x });\n',
-        '{ x, y }: { sum = x; }'
+        `{ x, y }: {
+  sum = x;
+}`
       );
     });
 
@@ -224,4 +328,12 @@ describe("ts-to-nix compiler", () => {
       );
     });
   });
+});
+
+test('test a full nix flake example', async () => {
+      await testFile(
+        "full flake example",
+        fullFlakeExample,
+        fullFlakeExpected
+      );
 });

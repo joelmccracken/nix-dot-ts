@@ -1,1 +1,8 @@
-[ { name = "first"; } { name = "second"; } ]
+[
+  {
+    name = "first";
+  }
+  {
+    name = "second";
+  }
+]

@@ -1,1 +1,5 @@
-[ "hello" "world" "foo" ]
+[
+  "hello"
+  "world"
+  "foo"
+]

@@ -160,7 +160,7 @@ function tsToIntermediate(node: ts.Node): NixExpr {
 /**
  * Generates Nix code from intermediate AST
  */
-function generateNix(expr: NixExpr): string {
+function generateNix(expr: NixExpr, indent: string = ""): string {
   switch (expr.type) {
     case "string":
       return `"${expr.value}"`;
@@ -169,16 +169,29 @@ function generateNix(expr: NixExpr): string {
       return expr.value ? "true" : "false";
 
     case "list":
-      const elements = expr.elements.map(elem => generateNix(elem));
-      return `[ ${elements.join(" ")} ]`;
+      if (expr.elements.length === 0) {
+        return "[ ]";
+      }
+
+      // Always use multi-line format with proper indentation
+      const listIndent = indent + "  ";
+      const elements = expr.elements.map(elem =>
+        listIndent + generateNix(elem, listIndent)
+      );
+      return `[\n${elements.join("\n")}\n${indent}]`;
 
     case "attrset":
+      if (Object.keys(expr.attrs).length === 0) {
+        return "{ }";
+      }
+
+      const attrIndent = indent + "  ";
       const attrs = Object.entries(expr.attrs).map(([key, value]) => {
         // Quote the key if it contains special characters or is a Nix keyword
         const quotedKey = /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) ? key : `"${key}"`;
-        return `${quotedKey} = ${generateNix(value)};`;
+        return `${attrIndent}${quotedKey} = ${generateNix(value, attrIndent)};`;
       });
-      return `{ ${attrs.join(" ")} }`;
+      return `{\n${attrs.join("\n")}\n${indent}}`;
 
     case "function":
       // Nix functions are curried, so we chain them: x: y: body
@@ -199,7 +212,7 @@ function generateNix(expr: NixExpr): string {
         }
       }).join(": ");
 
-      const nixBody = generateNix(expr.body);
+      const nixBody = generateNix(expr.body, indent);
       return `${nixParams}: ${nixBody}`;
 
     case "identifier":
