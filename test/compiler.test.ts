@@ -124,4 +124,104 @@ describe("ts-to-nix compiler", () => {
       );
     });
   });
+
+  describe("arrow function conversion", () => {
+    test("converts single parameter arrow function to nix", async () => {
+      await testFile(
+        "simple-arrow-function",
+        'export default (x) => x;\n',
+        'x: x'
+      );
+    });
+
+    test("converts multi-parameter arrow function to nix", async () => {
+      await testFile(
+        "multi-param-arrow-function",
+        'export default (x, y) => y;\n',
+        'x: y: y'
+      );
+    });
+
+    test("converts arrow function with string body to nix", async () => {
+      await testFile(
+        "arrow-function-string-body",
+        'export default (name) => "hello";\n',
+        'name: "hello"'
+      );
+    });
+
+    test("converts arrow function with object body to nix", async () => {
+      await testFile(
+        "arrow-function-object-body",
+        'export default (x) => ({ value: x });\n',
+        'x: { value = x; }'
+      );
+    });
+
+    test("converts arrow function with block body to nix", async () => {
+      await testFile(
+        "arrow-function-block-body",
+        'export default (x) => { return "result"; };\n',
+        'x: "result"'
+      );
+    });
+
+    test("converts nested arrow functions to nix", async () => {
+      await testFile(
+        "nested-arrow-functions",
+        'export default (x) => (y) => y;\n',
+        'x: y: y'
+      );
+    });
+  });
+
+  describe("parameter destructuring", () => {
+    test("converts object destructuring parameter to nix", async () => {
+      await testFile(
+        "destructure-simple",
+        'export default ({ x, y }) => x;\n',
+        '{ x, y }: x'
+      );
+    });
+
+    test("converts destructuring with single key to nix", async () => {
+      await testFile(
+        "destructure-single-key",
+        'export default ({ name }) => name;\n',
+        '{ name }: name'
+      );
+    });
+
+    test("converts multiple destructured parameters to nix", async () => {
+      await testFile(
+        "destructure-multiple-params",
+        'export default ({ a, b }, { c, d }) => a;\n',
+        '{ a, b }: { c, d }: a'
+      );
+    });
+
+    test("converts mixed identifier and destructured parameters to nix", async () => {
+      await testFile(
+        "destructure-mixed-params",
+        'export default (x, { y, z }) => y;\n',
+        'x: { y, z }: y'
+      );
+    });
+
+    test("converts destructuring with object body to nix", async () => {
+      await testFile(
+        "destructure-object-body",
+        'export default ({ x, y }) => ({ sum: x });\n',
+        '{ x, y }: { sum = x; }'
+      );
+    });
+
+    test("converts destructuring in nested functions to nix", async () => {
+      await testFile(
+        "destructure-nested",
+        'export default ({ a }) => ({ b }) => b;\n',
+        '{ a }: { b }: b'
+      );
+    });
+  });
 });

@@ -5,10 +5,19 @@ import { readFile, writeFile } from "fs/promises";
  * Intermediate AST representation
  * This represents the subset of TypeScript/Nix features we support
  */
+
+// Parameter patterns for function parameters
+type NixParam =
+  | { type: "param-identifier"; name: string }
+  | { type: "param-destructure"; keys: string[] };
+
 type NixExpr =
   | { type: "string"; value: string }
+  | { type: "boolean"; value: boolean }
   | { type: "list"; elements: NixExpr[] }
-  | { type: "attrset"; attrs: Record<string, NixExpr> };
+  | { type: "attrset"; attrs: Record<string, NixExpr> }
+  | { type: "function"; params: NixParam[]; body: NixExpr }
+  | { type: "identifier"; name: string };
 
 /**
  * Compiles a TypeScript file to Nix code
@@ -49,6 +58,14 @@ function tsToIntermediate(node: ts.Node): NixExpr {
     return { type: "string", value: node.text };
   }
 
+  // Handle boolean literals
+  if (node.kind === ts.SyntaxKind.TrueKeyword) {
+    return { type: "boolean", value: true };
+  }
+  if (node.kind === ts.SyntaxKind.FalseKeyword) {
+    return { type: "boolean", value: false };
+  }
+
   // Handle array literals
   if (ts.isArrayLiteralExpression(node)) {
     const elements = node.elements.map(elem => tsToIntermediate(elem));
@@ -78,6 +95,65 @@ function tsToIntermediate(node: ts.Node): NixExpr {
     return { type: "attrset", attrs };
   }
 
+  // Handle arrow functions
+  if (ts.isArrowFunction(node)) {
+    // Extract parameters (identifiers or destructuring patterns)
+    const params: NixParam[] = [];
+    for (const param of node.parameters) {
+      if (ts.isIdentifier(param.name)) {
+        // Simple identifier parameter: x
+        params.push({ type: "param-identifier", name: param.name.text });
+      } else if (ts.isObjectBindingPattern(param.name)) {
+        // Object destructuring parameter: { a, b }
+        const keys: string[] = [];
+        for (const element of param.name.elements) {
+          if (ts.isBindingElement(element)) {
+            if (ts.isIdentifier(element.name)) {
+              keys.push(element.name.text);
+            } else {
+              throw new Error(`Nested destructuring not supported: ${ts.SyntaxKind[element.name.kind]}`);
+            }
+          }
+        }
+        params.push({ type: "param-destructure", keys });
+      } else {
+        throw new Error(`Unsupported parameter pattern: ${ts.SyntaxKind[param.name.kind]}`);
+      }
+    }
+
+    // Convert function body
+    let body: NixExpr;
+    if (ts.isBlock(node.body)) {
+      // For block bodies, we need to handle return statements
+      // For now, we'll look for a single return statement
+      const statements = node.body.statements;
+      if (statements.length === 1 && ts.isReturnStatement(statements[0])) {
+        if (statements[0].expression) {
+          body = tsToIntermediate(statements[0].expression);
+        } else {
+          throw new Error("Return statement without expression not supported");
+        }
+      } else {
+        throw new Error("Only single return statement blocks are supported");
+      }
+    } else {
+      // Expression body
+      body = tsToIntermediate(node.body);
+    }
+
+    return { type: "function", params, body };
+  }
+
+  // Handle identifiers (variable references)
+  if (ts.isIdentifier(node)) {
+    return { type: "identifier", name: node.text };
+  }
+
+  // Handle parenthesized expressions
+  if (ts.isParenthesizedExpression(node)) {
+    return tsToIntermediate(node.expression);
+  }
+
   throw new Error(`Unsupported node kind: ${ts.SyntaxKind[node.kind]}`);
 }
 
@@ -88,6 +164,9 @@ function generateNix(expr: NixExpr): string {
   switch (expr.type) {
     case "string":
       return `"${expr.value}"`;
+
+    case "boolean":
+      return expr.value ? "true" : "false";
 
     case "list":
       const elements = expr.elements.map(elem => generateNix(elem));
@@ -100,6 +179,31 @@ function generateNix(expr: NixExpr): string {
         return `${quotedKey} = ${generateNix(value)};`;
       });
       return `{ ${attrs.join(" ")} }`;
+
+    case "function":
+      // Nix functions are curried, so we chain them: x: y: body
+      // For zero parameters, this shouldn't happen in practice
+      if (expr.params.length === 0) {
+        throw new Error("Functions must have at least one parameter");
+      }
+
+      // Generate parameter patterns
+      const nixParams = expr.params.map(param => {
+        if (param.type === "param-identifier") {
+          return param.name;
+        } else if (param.type === "param-destructure") {
+          // Nix attrset pattern: { a, b, c }
+          return `{ ${param.keys.join(", ")} }`;
+        } else {
+          throw new Error(`Unsupported parameter type: ${(param as any).type}`);
+        }
+      }).join(": ");
+
+      const nixBody = generateNix(expr.body);
+      return `${nixParams}: ${nixBody}`;
+
+    case "identifier":
+      return expr.name;
 
     default:
       throw new Error(`Unsupported expression type: ${(expr as any).type}`);
