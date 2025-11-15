@@ -17,7 +17,8 @@ type NixExpr =
   | { type: "list"; elements: NixExpr[] }
   | { type: "attrset"; attrs: Record<string, NixExpr> }
   | { type: "function"; params: NixParam[]; body: NixExpr }
-  | { type: "identifier"; name: string };
+  | { type: "identifier"; name: string }
+  | { type: "let"; bindings: Record<string, NixExpr>; body: NixExpr };
 
 /**
  * Compiles a TypeScript file to Nix code
@@ -44,13 +45,42 @@ export function compileToNix(sourceCode: string, fileName: string = "input.ts"):
 function parseTS(node: ts.Node): NixExpr {
   // Handle SourceFile
   if (ts.isSourceFile(node)) {
-    // Find the default export
+    // Collect variable declarations
+    const bindings: Record<string, NixExpr> = {};
+    let defaultExport: NixExpr | undefined;
+
     for (const statement of node.statements) {
-      if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
-        return parseTS(statement.expression);
+      // Handle variable declarations (const/let)
+      if (ts.isVariableStatement(statement)) {
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) {
+            const varName = declaration.name.text;
+            if (declaration.initializer) {
+              bindings[varName] = parseTS(declaration.initializer);
+            } else {
+              throw new Error(`Variable ${varName} must have an initializer`);
+            }
+          } else {
+            throw new Error("Destructuring in variable declarations not yet supported");
+          }
+        }
+      }
+      // Find the default export
+      else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+        defaultExport = parseTS(statement.expression);
       }
     }
-    throw new Error("No default export found");
+
+    if (!defaultExport) {
+      throw new Error("No default export found");
+    }
+
+    // If we have variable bindings, wrap the export in a let expression
+    if (Object.keys(bindings).length > 0) {
+      return { type: "let", bindings, body: defaultExport };
+    }
+
+    return defaultExport;
   }
 
   // Handle string literals
@@ -217,6 +247,18 @@ function generateNix(expr: NixExpr, indent: string = ""): string {
 
     case "identifier":
       return expr.name;
+
+    case "let":
+      // Generate let bindings
+      const letIndent = indent + "  ";
+      const bindingLines = Object.entries(expr.bindings).map(([name, value]) => {
+        return `${letIndent}${name} = ${generateNix(value, letIndent)};`;
+      });
+
+      // Generate body
+      const bodyStr = generateNix(expr.body, indent);
+
+      return `let\n${bindingLines.join("\n")}\n${indent}in ${bodyStr}`;
 
     default:
       throw new Error(`Unsupported expression type: ${(expr as any).type}`);

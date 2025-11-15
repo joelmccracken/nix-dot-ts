@@ -225,6 +225,92 @@ describe("ts-to-nix compiler", () => {
     });
   });
 
+  describe("variable declarations", () => {
+    test("converts simple variable declaration to let binding", async () => {
+      await testFile(
+        "variable-simple",
+        dedent`
+          const greeting = "hello";
+          export default greeting;
+        `,
+        dedent`
+          let
+            greeting = "hello";
+          in greeting
+        `
+      );
+    });
+
+    test("converts variable with identifier reference to let binding", async () => {
+      await testFile(
+        "variable-with-reference",
+        dedent`
+          const name = "world";
+          export default name;
+        `,
+        dedent`
+          let
+            name = "world";
+          in name
+        `
+      );
+    });
+
+    test("converts multiple variables to let binding", async () => {
+      await testFile(
+        "variable-multiple",
+        dedent`
+          const x = "foo";
+          const y = "bar";
+          export default y;
+        `,
+        dedent`
+          let
+            x = "foo";
+            y = "bar";
+          in y
+        `
+      );
+    });
+
+    test("converts variable with object to let binding", async () => {
+      await testFile(
+        "variable-with-object",
+        dedent`
+          const config = { name: "app", version: "1.0" };
+          export default config;
+        `,
+        dedent`
+          let
+            config = {
+              name = "app";
+              version = "1.0";
+            };
+          in config
+        `
+      );
+    });
+
+    test("converts variable with array to let binding", async () => {
+      await testFile(
+        "variable-with-array",
+        dedent`
+          const items = ["a", "b", "c"];
+          export default items;
+        `,
+        dedent`
+          let
+            items = [
+              "a"
+              "b"
+              "c"
+            ];
+          in items
+        `
+      );
+    });
+  });
+
   describe("parameter destructuring", () => {
     test("converts object destructuring parameter to nix", async () => {
       await testFile(
@@ -281,72 +367,70 @@ describe("ts-to-nix compiler", () => {
 });
 
 test('test a full nix flake example', async () => {
-      await testFile(
-        "full flake example",
-        dedent`
-          // TypeScript file with export default
-          export default {
-              description: "A very basic flake",
+  await testFile(
+    "full flake example",
+    dedent`
+      // TypeScript file with export default
+      export default {
+          description: "A very basic flake",
 
-              inputs: {
-                  haskellNix: {
-                      url:  "github:input-output-hk/haskell.nix"
-                  },
-                  nixpkgs: {
-                      follows: "haskellNix/nixpkgs-unstable"
-                  } ,
-                  flakeUtils: {
-                      url:  "github:numtide/flake-utils"
-                  }
+          inputs: {
+              haskellNix: {
+                  url:  "github:input-output-hk/haskell.nix"
               },
-
-              outputs: ({haskellNix, nixpkgs, flakeUtils}) =>
-                  ({ someValue: "yess please!"}),
-
-
-              nixConfig : {
-                  "extra-substituters": [
-                      "https://cache.iog.io",
-                      "https://cache.zw3rk.com"
-                  ],
-                  "extra-trusted-public-keys" : [
-                      "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=",
-                      "loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk="
-                  ],
-                  "allow-import-from-derivation": true
-              }
+              nixpkgs: {
+                  follows: "haskellNix/nixpkgs-unstable"
+          } ,
+          flakeUtils: {
+              url:  "github:numtide/flake-utils"
           }
-       `,
+      },
 
-       dedent`
-         {
-           description = "A very basic flake";
-           inputs = {
-             haskellNix = {
-               url = "github:input-output-hk/haskell.nix";
-             };
-             nixpkgs = {
-               follows = "haskellNix/nixpkgs-unstable";
-             };
-             flakeUtils = {
-               url = "github:numtide/flake-utils";
-             };
-           };
-           outputs = { haskellNix, nixpkgs, flakeUtils }: {
-             someValue = "yess please!";
-           };
-           nixConfig = {
-             extra-substituters = [
-               "https://cache.iog.io"
-               "https://cache.zw3rk.com"
-             ];
-             extra-trusted-public-keys = [
-               "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="
-               "loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk="
-             ];
-             allow-import-from-derivation = true;
-           };
-         }
-       `
-      );
+      outputs: ({haskellNix, nixpkgs, flakeUtils}) =>
+          ({ someValue: "yess please!"}),
+
+
+      nixConfig : {
+          "extra-substituters": [
+              "https://cache.iog.io",
+              "https://cache.zw3rk.com"
+          ],
+          "extra-trusted-public-keys" : [
+              "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=",
+              "loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk="
+          ],
+          "allow-import-from-derivation": true
+      }
+    }`,
+  dedent`
+    {
+      description = "A very basic flake";
+      inputs = {
+        haskellNix = {
+          url = "github:input-output-hk/haskell.nix";
+        };
+        nixpkgs = {
+          follows = "haskellNix/nixpkgs-unstable";
+        };
+        flakeUtils = {
+          url = "github:numtide/flake-utils";
+        };
+      };
+      outputs = { haskellNix, nixpkgs, flakeUtils }: {
+        someValue = "yess please!";
+      };
+      nixConfig = {
+        extra-substituters = [
+          "https://cache.iog.io"
+          "https://cache.zw3rk.com"
+        ];
+        extra-trusted-public-keys = [
+          "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="
+          "loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk="
+        ];
+        allow-import-from-derivation = true;
+      };
+    }
+  `
+  );
 });
