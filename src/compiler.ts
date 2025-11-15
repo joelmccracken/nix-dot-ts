@@ -32,7 +32,7 @@ export function compileToNix(sourceCode: string, fileName: string = "input.ts"):
   );
 
   // Convert TypeScript AST to intermediate AST
-  const intermediateAST = tsToIntermediate(sourceFile);
+  const intermediateAST = parseTS(sourceFile);
 
   // Generate Nix code from intermediate AST
   return generateNix(intermediateAST);
@@ -41,13 +41,13 @@ export function compileToNix(sourceCode: string, fileName: string = "input.ts"):
 /**
  * Converts TypeScript AST to intermediate AST
  */
-function tsToIntermediate(node: ts.Node): NixExpr {
+function parseTS(node: ts.Node): NixExpr {
   // Handle SourceFile
   if (ts.isSourceFile(node)) {
     // Find the default export
     for (const statement of node.statements) {
       if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
-        return tsToIntermediate(statement.expression);
+        return parseTS(statement.expression);
       }
     }
     throw new Error("No default export found");
@@ -68,7 +68,7 @@ function tsToIntermediate(node: ts.Node): NixExpr {
 
   // Handle array literals
   if (ts.isArrayLiteralExpression(node)) {
-    const elements = node.elements.map(elem => tsToIntermediate(elem));
+    const elements = node.elements.map(elem => parseTS(elem));
     return { type: "list", elements };
   }
 
@@ -87,7 +87,7 @@ function tsToIntermediate(node: ts.Node): NixExpr {
           throw new Error(`Unsupported property name kind: ${ts.SyntaxKind[property.name.kind]}`);
         }
         // Convert the property value
-        attrs[key] = tsToIntermediate(property.initializer);
+        attrs[key] = parseTS(property.initializer);
       } else {
         throw new Error(`Unsupported property kind: ${ts.SyntaxKind[property.kind]}`);
       }
@@ -129,7 +129,7 @@ function tsToIntermediate(node: ts.Node): NixExpr {
       const statements = node.body.statements;
       if (statements.length === 1 && ts.isReturnStatement(statements[0])) {
         if (statements[0].expression) {
-          body = tsToIntermediate(statements[0].expression);
+          body = parseTS(statements[0].expression);
         } else {
           throw new Error("Return statement without expression not supported");
         }
@@ -138,7 +138,7 @@ function tsToIntermediate(node: ts.Node): NixExpr {
       }
     } else {
       // Expression body
-      body = tsToIntermediate(node.body);
+      body = parseTS(node.body);
     }
 
     return { type: "function", params, body };
@@ -151,7 +151,7 @@ function tsToIntermediate(node: ts.Node): NixExpr {
 
   // Handle parenthesized expressions
   if (ts.isParenthesizedExpression(node)) {
-    return tsToIntermediate(node.expression);
+    return parseTS(node.expression);
   }
 
   throw new Error(`Unsupported node kind: ${ts.SyntaxKind[node.kind]}`);
